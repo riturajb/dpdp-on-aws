@@ -13,6 +13,11 @@
 # Allowed legal_basis values:
 #   consent                     Section 6
 #   "s7(a)" ... "s7(i)"         Section 7, the clause named
+#   "s17(1)(a)"                 Section 17(1)(a): necessary for enforcing a legal right or
+#                               claim (Release 5: recovering overdue instalments). Chapter II,
+#                               consent and withdrawal included, does not apply; Section 8(1)
+#                               and 8(5) still do. basis_confirmed: false until General
+#                               Counsel has confirmed the reading.
 #
 # Release 4 (Notice and consent) takes the notice's itemised lists from this file, and its
 # check (tools/notice.py) refuses a notice that differs from the register. It reads:
@@ -26,6 +31,20 @@
 #                           (used only for the record of consent itself)
 # Categories with children: true are left out of the notice for adults. Notice and consent
 # for children's accounts, given by a parent, are built in Release 6.
+#
+# Release 5 (Withdrawal) builds the withdrawal plan from this file (tools/withdrawal_plan.py).
+# It reads:
+#   withdrawal              the time within which processing must stop (Section 6(6))
+#   purposes[].on_withdrawal, for every purpose that rests on consent:
+#     consequence           what changes for the person when she withdraws, told to her when
+#                           she does (Section 6(5): she bears the consequences, so she is told)
+#     continues             what carries on because a law requires it, if anything (the
+#                           exception in Section 6(6)); continues_confirmed: false until
+#                           General Counsel has confirmed the law named
+#     set_in_store          a field Fernleaf sets in one of its stores, so that its own
+#                           systems stop (for example marketing_opt_in: false)
+#   vendors[].role          every vendor whose role is Data Processor receives an instruction
+#                           to stop, and its acknowledgement is recorded (Section 6(6))
 
 schema_version: 1
 company: Fernleaf Finance (fictional lending and wallet company)
@@ -81,6 +100,25 @@ stores:
   - id: consent-records
     type: s3_bucket
     name: dpdp-consent-records-{account_id}
+  # Release 5: each withdrawal travels to the stop worker as a message naming the customer by
+  # her internal number. The messages stay at most four days; one that fails three times is
+  # kept in the failed queue for up to fourteen days, until someone sends it again.
+  - id: withdrawal-queue
+    type: sqs_queue
+    name: dpdp-withdrawal-stops
+  - id: withdrawal-queue-failed
+    type: sqs_queue
+    name: dpdp-withdrawal-stops-failed
+
+# Release 5. Section 6(6): after a withdrawal, processing stops "within a reasonable time", at
+# Fernleaf and at every Data Processor it uses. The Act does not define the time. These are the
+# model company's decisions: the Privacy Lead decides and the CISO agrees (operating model,
+# governance charter). Each processor's contract must oblige it to stop within its time.
+withdrawal:
+  stop_within_hours:
+    fernleaf: 1        # Fernleaf's own systems: the flag in its store, checked before processing
+    processor: 24      # a Data Processor, from Fernleaf's instruction to its acknowledgement
+  decided_by: Privacy Lead, with the CISO's agreement
 
 vendors:
   - id: kyc-provider
@@ -135,6 +173,12 @@ data_categories:
         enables_hi: आपका वॉलेट खोलना और आपके ऋण आवेदन पर विचार करना
         legal_basis: consent
         shared_with: [kyc-provider]
+        on_withdrawal:
+          consequence: "We cannot open a new wallet or consider a new loan application for you."
+          consequence_hi: "हम आपके लिए नया वॉलेट नहीं खोल सकते और नए ऋण आवेदन पर विचार नहीं कर सकते।"
+          continues: "The KYC records already made are kept as the anti-money-laundering record rules and RBI KYC directions require."
+          continues_hi: "पहले से बने केवाईसी रिकॉर्ड धन-शोधन निवारण के रिकॉर्ड नियमों और आरबीआई केवाईसी निर्देशों के अनुसार रखे जाते हैं।"
+          continues_confirmed: false
     retention:
       rule: after_account_closure
       days: 1826
@@ -156,6 +200,12 @@ data_categories:
         enables_hi: भुगतान, देय तिथियों और आपके खाते में बदलाव के बारे में संदेश
         legal_basis: consent
         shared_with: [sms-whatsapp-provider, email-provider]
+        on_withdrawal:
+          consequence: "We stop sending you account messages by SMS, WhatsApp and email. You will see payment reminders and account changes in the app."
+          consequence_hi: "हम आपको एसएमएस, व्हाट्सऐप और ईमेल से खाते के संदेश भेजना बंद कर देते हैं। भुगतान अनुस्मारक और खाते में बदलाव आप ऐप में देखेंगे।"
+          continues: "Messages that a law or an RBI direction requires us to send, such as a change to the terms of your loan, are still sent."
+          continues_hi: "जिन संदेशों को भेजना किसी कानून या आरबीआई निर्देश के तहत आवश्यक है, जैसे आपके ऋण की शर्तों में बदलाव, वे फिर भी भेजे जाते हैं।"
+          continues_confirmed: false
     retention:
       rule: after_account_closure
       days: 365
@@ -177,6 +227,12 @@ data_categories:
         enables_hi: एसएमएस या व्हाट्सऐप द्वारा ऋण और वॉलेट सेवाओं के ऑफ़र
         legal_basis: consent
         shared_with: [sms-whatsapp-provider]
+        on_withdrawal:
+          consequence: "You stop receiving offers. Your loans and wallet are not affected."
+          consequence_hi: "आपको ऑफ़र मिलना बंद हो जाता है। आपके ऋण और वॉलेट पर कोई असर नहीं पड़ता।"
+          set_in_store:
+            store: customers-db
+            fields: {marketing_opt_in: false}
     retention:
       rule: until_withdrawn
       legal_reason: Section 8(7), erase when consent is withdrawn
@@ -193,6 +249,12 @@ data_categories:
         purpose: Run a prepaid wallet for a child under a parent's supervision
         legal_basis: consent
         shared_with: [payment-gateway]
+        on_withdrawal:
+          consequence: "Your child's wallet is closed, and any balance is returned to your account."
+          consequence_hi: "आपके बच्चे का वॉलेट बंद कर दिया जाता है, और कोई भी शेष राशि आपके खाते में लौटा दी जाती है।"
+          continues: "Records of the wallet's payments are kept as RBI directions on prepaid payment instruments require."
+          continues_hi: "वॉलेट के भुगतानों के रिकॉर्ड प्रीपेड भुगतान साधनों पर आरबीआई निर्देशों के अनुसार रखे जाते हैं।"
+          continues_confirmed: false
     retention:
       rule: after_account_closure
       days: 365
@@ -214,6 +276,12 @@ data_categories:
         enables_hi: आपके ऋण पर निर्णय, और स्वीकृत होने पर ऋण खाता
         legal_basis: consent
         shared_with: [credit-bureau]
+        on_withdrawal:
+          consequence: "We stop assessing any loan application you have open. A loan already given continues under its loan agreement."
+          consequence_hi: "हम आपके किसी भी खुले ऋण आवेदन का मूल्यांकन बंद कर देते हैं। पहले से दिया गया ऋण उसके ऋण समझौते के अनुसार चलता रहता है।"
+          continues: "A loan already given is serviced, recorded and reported to credit information companies as its agreement and the law require."
+          continues_hi: "पहले से दिया गया ऋण उसके समझौते और कानून के अनुसार संचालित, दर्ज और क्रेडिट सूचना कंपनियों को सूचित किया जाता है।"
+          continues_confirmed: false
     retention:
       rule: after_account_closure
       days: 1826
@@ -228,12 +296,21 @@ data_categories:
     fields: [repayments, days_overdue, collection_calls]
     stores: [loans-db]
     purposes:
+      # Release 5: no longer on consent. Recovering an instalment that is overdue enforces
+      # Fernleaf's claim under the loan agreement (Section 17(1)(a)). A lender cannot make the
+      # loan depend on consent to collections, and a borrower could not stop collection by
+      # withdrawing it, so consent does not fit. How recovery is done is governed by
+      # the RBI directions on recovery of loans and recovery agents: hours, recorded calls, no
+      # contact with family or colleagues about the debt. Reminders before the due date are
+      # part of account-messages, which she can withdraw. The Act does not say whether
+      # Section 17(1)(a) reaches recovery before a claim is filed: General Counsel to confirm.
       - id: loan-collections
-        purpose: Collect repayments that are due
-        purpose_hi: देय किस्तों की वसूली करना
-        enables: Reminders and calls about instalments that are due
-        enables_hi: देय किस्तों के बारे में अनुस्मारक और कॉल
-        legal_basis: consent
+        purpose: Recover instalments that are overdue under your loan agreement
+        purpose_hi: आपके ऋण समझौते के तहत बकाया किस्तों की वसूली करना
+        enables: Calls and messages about overdue instalments, from us and our collections call centre, between 8 am and 7 pm unless you ask for another time
+        enables_hi: बकाया किस्तों के बारे में हमारी और हमारे वसूली कॉल सेंटर की कॉल और संदेश, सुबह 8 बजे से शाम 7 बजे के बीच, जब तक आप कोई और समय न मांगें
+        legal_basis: s17(1)(a)
+        basis_confirmed: false
         shared_with: [collections-call-centre, sms-whatsapp-provider]
     retention:
       rule: after_account_closure
@@ -256,6 +333,12 @@ data_categories:
         enables_hi: आपके ऋण आवेदन पर निर्णय
         legal_basis: consent
         shared_with: [credit-bureau]
+        on_withdrawal:
+          consequence: "We stop pulling your credit report, so we cannot assess a new loan application."
+          consequence_hi: "हम आपकी क्रेडिट रिपोर्ट निकालना बंद कर देते हैं, इसलिए हम नए ऋण आवेदन का मूल्यांकन नहीं कर सकते।"
+          continues: "Your repayments on a loan already given are still reported to credit information companies, as the credit information law requires."
+          continues_hi: "पहले से दिए गए ऋण की आपकी किस्तें क्रेडिट सूचना कानून के अनुसार अब भी क्रेडिट सूचना कंपनियों को सूचित की जाती हैं।"
+          continues_confirmed: false
     retention:
       rule: after_account_closure
       days: 1826
@@ -277,6 +360,12 @@ data_categories:
         enables_hi: आपके वॉलेट से व्यापारियों को भुगतान
         legal_basis: consent
         shared_with: [payment-gateway]
+        on_withdrawal:
+          consequence: "Your wallet is closed, and any balance is returned to you."
+          consequence_hi: "आपका वॉलेट बंद कर दिया जाता है, और कोई भी शेष राशि आपको लौटा दी जाती है।"
+          continues: "Payment records are kept as RBI directions on prepaid payment instruments require."
+          continues_hi: "भुगतान रिकॉर्ड प्रीपेड भुगतान साधनों पर आरबीआई निर्देशों के अनुसार रखे जाते हैं।"
+          continues_confirmed: false
     retention:
       rule: after_account_closure
       days: 1826
@@ -298,6 +387,9 @@ data_categories:
         enables_hi: धोखाधड़ी और दुरुपयोग से आपके खाते की सुरक्षा
         legal_basis: consent
         shared_with: []
+        on_withdrawal:
+          consequence: "We stop using your app and device activity to protect your account. Some actions may then need extra checks."
+          consequence_hi: "हम आपके खाते की सुरक्षा के लिए आपकी ऐप और डिवाइस गतिविधि का उपयोग बंद कर देते हैं। इसके बाद कुछ कार्यों के लिए अतिरिक्त जांच की आवश्यकता हो सकती है।"
     retention:
       rule: after_record
       days: 365

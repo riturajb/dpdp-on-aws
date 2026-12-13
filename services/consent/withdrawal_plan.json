@@ -1,0 +1,173 @@
+{
+  "kept_as_proof": [
+    "consent-proof"
+  ],
+  "not_on_consent": {
+    "complaint-handling": {
+      "basis": "s7(a)",
+      "confirmed": true
+    },
+    "loan-collections": {
+      "basis": "s17(1)(a)",
+      "confirmed": false
+    }
+  },
+  "purposes": {
+    "account-messages": {
+      "category_id": "contact",
+      "consequence": {
+        "en": "We stop sending you account messages by SMS, WhatsApp and email. You will see payment reminders and account changes in the app.",
+        "hi": "हम आपको एसएमएस, व्हाट्सऐप और ईमेल से खाते के संदेश भेजना बंद कर देते हैं। भुगतान अनुस्मारक और खाते में बदलाव आप ऐप में देखेंगे।"
+      },
+      "continues": {
+        "confirmed": false,
+        "en": "Messages that a law or an RBI direction requires us to send, such as a change to the terms of your loan, are still sent.",
+        "hi": "जिन संदेशों को भेजना किसी कानून या आरबीआई निर्देश के तहत आवश्यक है, जैसे आपके ऋण की शर्तों में बदलाव, वे फिर भी भेजे जाते हैं।"
+      },
+      "other_fiduciaries": [],
+      "purpose_id": "account-messages",
+      "targets": [
+        {
+          "id": "sms-whatsapp-provider",
+          "kind": "processor"
+        },
+        {
+          "id": "email-provider",
+          "kind": "processor"
+        }
+      ]
+    },
+    "credit-check": {
+      "category_id": "credit-bureau-report",
+      "consequence": {
+        "en": "We stop pulling your credit report, so we cannot assess a new loan application.",
+        "hi": "हम आपकी क्रेडिट रिपोर्ट निकालना बंद कर देते हैं, इसलिए हम नए ऋण आवेदन का मूल्यांकन नहीं कर सकते।"
+      },
+      "continues": {
+        "confirmed": false,
+        "en": "Your repayments on a loan already given are still reported to credit information companies, as the credit information law requires.",
+        "hi": "पहले से दिए गए ऋण की आपकी किस्तें क्रेडिट सूचना कानून के अनुसार अब भी क्रेडिट सूचना कंपनियों को सूचित की जाती हैं।"
+      },
+      "other_fiduciaries": [
+        "credit-bureau"
+      ],
+      "purpose_id": "credit-check",
+      "targets": []
+    },
+    "fraud-detection": {
+      "category_id": "app-events",
+      "consequence": {
+        "en": "We stop using your app and device activity to protect your account. Some actions may then need extra checks.",
+        "hi": "हम आपके खाते की सुरक्षा के लिए आपकी ऐप और डिवाइस गतिविधि का उपयोग बंद कर देते हैं। इसके बाद कुछ कार्यों के लिए अतिरिक्त जांच की आवश्यकता हो सकती है।"
+      },
+      "continues": null,
+      "other_fiduciaries": [],
+      "purpose_id": "fraud-detection",
+      "targets": []
+    },
+    "kyc-verification": {
+      "category_id": "identity-kyc",
+      "consequence": {
+        "en": "We cannot open a new wallet or consider a new loan application for you.",
+        "hi": "हम आपके लिए नया वॉलेट नहीं खोल सकते और नए ऋण आवेदन पर विचार नहीं कर सकते।"
+      },
+      "continues": {
+        "confirmed": false,
+        "en": "The KYC records already made are kept as the anti-money-laundering record rules and RBI KYC directions require.",
+        "hi": "पहले से बने केवाईसी रिकॉर्ड धन-शोधन निवारण के रिकॉर्ड नियमों और आरबीआई केवाईसी निर्देशों के अनुसार रखे जाते हैं।"
+      },
+      "other_fiduciaries": [],
+      "purpose_id": "kyc-verification",
+      "targets": [
+        {
+          "id": "kyc-provider",
+          "kind": "processor"
+        }
+      ]
+    },
+    "loan-assessment": {
+      "category_id": "loan-application",
+      "consequence": {
+        "en": "We stop assessing any loan application you have open. A loan already given continues under its loan agreement.",
+        "hi": "हम आपके किसी भी खुले ऋण आवेदन का मूल्यांकन बंद कर देते हैं। पहले से दिया गया ऋण उसके ऋण समझौते के अनुसार चलता रहता है।"
+      },
+      "continues": {
+        "confirmed": false,
+        "en": "A loan already given is serviced, recorded and reported to credit information companies as its agreement and the law require.",
+        "hi": "पहले से दिया गया ऋण उसके समझौते और कानून के अनुसार संचालित, दर्ज और क्रेडिट सूचना कंपनियों को सूचित किया जाता है।"
+      },
+      "other_fiduciaries": [
+        "credit-bureau"
+      ],
+      "purpose_id": "loan-assessment",
+      "targets": []
+    },
+    "marketing-offers": {
+      "category_id": "marketing-preferences",
+      "consequence": {
+        "en": "You stop receiving offers. Your loans and wallet are not affected.",
+        "hi": "आपको ऑफ़र मिलना बंद हो जाता है। आपके ऋण और वॉलेट पर कोई असर नहीं पड़ता।"
+      },
+      "continues": null,
+      "other_fiduciaries": [],
+      "purpose_id": "marketing-offers",
+      "targets": [
+        {
+          "id": "customers-db",
+          "kind": "fernleaf",
+          "set": {
+            "marketing_opt_in": false
+          }
+        },
+        {
+          "id": "sms-whatsapp-provider",
+          "kind": "processor"
+        }
+      ]
+    },
+    "teen-wallet": {
+      "category_id": "teen-wallet",
+      "consequence": {
+        "en": "Your child's wallet is closed, and any balance is returned to your account.",
+        "hi": "आपके बच्चे का वॉलेट बंद कर दिया जाता है, और कोई भी शेष राशि आपके खाते में लौटा दी जाती है।"
+      },
+      "continues": {
+        "confirmed": false,
+        "en": "Records of the wallet's payments are kept as RBI directions on prepaid payment instruments require.",
+        "hi": "वॉलेट के भुगतानों के रिकॉर्ड प्रीपेड भुगतान साधनों पर आरबीआई निर्देशों के अनुसार रखे जाते हैं।"
+      },
+      "other_fiduciaries": [],
+      "purpose_id": "teen-wallet",
+      "targets": [
+        {
+          "id": "payment-gateway",
+          "kind": "processor"
+        }
+      ]
+    },
+    "wallet-payments": {
+      "category_id": "wallet-transactions",
+      "consequence": {
+        "en": "Your wallet is closed, and any balance is returned to you.",
+        "hi": "आपका वॉलेट बंद कर दिया जाता है, और कोई भी शेष राशि आपको लौटा दी जाती है।"
+      },
+      "continues": {
+        "confirmed": false,
+        "en": "Payment records are kept as RBI directions on prepaid payment instruments require.",
+        "hi": "भुगतान रिकॉर्ड प्रीपेड भुगतान साधनों पर आरबीआई निर्देशों के अनुसार रखे जाते हैं।"
+      },
+      "other_fiduciaries": [],
+      "purpose_id": "wallet-payments",
+      "targets": [
+        {
+          "id": "payment-gateway",
+          "kind": "processor"
+        }
+      ]
+    }
+  },
+  "stop_within_hours": {
+    "fernleaf": 1,
+    "processor": 24
+  }
+}

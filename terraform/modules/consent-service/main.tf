@@ -13,7 +13,8 @@
 #              6(1)(d) (the ledger can be restored to any second of the last 35 days).
 # Who runs it: The author or reader, as BreakGlassAdmin: this module creates an IAM role for the
 #              function, which PlatformEngineer cannot do, by design (Release 4, Step 3).
-# When:        Release 4 onwards.
+# When:        Release 4 onwards. Release 5 adds the withdrawal route, and the parts that stop the
+#              processing after a withdrawal (withdrawal.tf).
 # Changes AWS: Yes. Two buckets, one table, one function with its role, one HTTP API and two log
 #              groups. All are charged by use; at this project's size, a few cents a month.
 #
@@ -185,6 +186,12 @@ data "archive_file" "code" {
     filename = "consent_rules.py"
     content  = file("${path.module}/../../../services/consent/consent_rules.py")
   }
+
+  # Release 5: the withdrawal plan, built from the register by tools/withdrawal_plan.py.
+  source {
+    filename = "withdrawal_plan.json"
+    content  = file("${path.module}/../../../services/consent/withdrawal_plan.json")
+  }
 }
 
 # The function's own log, kept for a year (Rule 6(1)(e)). Created before the function, so that
@@ -197,7 +204,7 @@ resource "aws_cloudwatch_log_group" "function" {
 # The role the function runs as.
 resource "aws_iam_role" "function" {
   name        = local.name
-  description = "Consent service (Release 4): reads notices, adds consent records"
+  description = "Consent service (Releases 4 and 5): reads notices, adds consent and withdrawal records"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -235,6 +242,20 @@ resource "aws_iam_role_policy" "function" {
         Resource = aws_dynamodb_table.ledger.arn
       },
       {
+        # Release 5: read a customer's rows, to see whether a purpose is already withdrawn.
+        Sid      = "ReadLedgerRows"
+        Effect   = "Allow"
+        Action   = "dynamodb:Query"
+        Resource = aws_dynamodb_table.ledger.arn
+      },
+      {
+        # Release 5: announce each withdrawal on the consent events bus, and nowhere else.
+        Sid      = "AnnounceWithdrawals"
+        Effect   = "Allow"
+        Action   = "events:PutEvents"
+        Resource = aws_cloudwatch_event_bus.consent.arn
+      },
+      {
         Sid      = "WriteOwnLog"
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -246,7 +267,7 @@ resource "aws_iam_role_policy" "function" {
 
 resource "aws_lambda_function" "this" {
   function_name    = local.name
-  description      = "Consent service (Release 4): notice, consent checks and records"
+  description      = "Consent service (Releases 4 and 5): notice, consent and withdrawal"
   role             = aws_iam_role.function.arn
   runtime          = "python3.12"
   architectures    = ["arm64"]
@@ -261,6 +282,7 @@ resource "aws_lambda_function" "this" {
       NOTICES_BUCKET = aws_s3_bucket.this["notices"].bucket
       RECORDS_BUCKET = aws_s3_bucket.this["records"].bucket
       LEDGER_TABLE   = aws_dynamodb_table.ledger.name
+      EVENT_BUS      = aws_cloudwatch_event_bus.consent.name
     }
   }
 
@@ -294,7 +316,7 @@ resource "aws_apigatewayv2_integration" "function" {
 # Every route requires a request signed with AWS credentials (AWS_IAM). An unsigned request is
 # refused by API Gateway before it reaches the function.
 resource "aws_apigatewayv2_route" "this" {
-  for_each           = toset(["GET /notice", "POST /consents", "POST /notice-deliveries"])
+  for_each           = toset(["GET /notice", "POST /consents", "POST /notice-deliveries", "POST /withdrawals"])
   api_id             = aws_apigatewayv2_api.this.id
   route_key          = each.value
   authorization_type = "AWS_IAM"

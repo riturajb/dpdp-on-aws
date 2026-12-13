@@ -27,3 +27,10 @@ repos:
         language: system
         pass_filenames: false
         files: ^(register/|ai-governance/)
+      # Release 5: the withdrawal plan in the code must match the register.
+      - id: withdrawal-plan-check
+        name: withdrawal plan check
+        entry: python3 tools/withdrawal_plan.py
+        language: system
+        pass_filenames: false
+        files: ^(register/|services/consent/withdrawal_plan\.json)

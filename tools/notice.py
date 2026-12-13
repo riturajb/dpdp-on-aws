@@ -10,7 +10,7 @@ What:        Puts the notice together from two sources: the wording, written by 
              itemised lists, taken from register/personal-data-register.yaml. Every
              purpose that relies on consent becomes a separate choice, with the data it uses
              (itemised), what it makes possible, and who receives the data; purposes under
-             Section 7 are listed as such; then how to withdraw, the person's rights, how to
+             Section 7 or Section 17(1)(a) are listed as such; then how to withdraw, the person's rights, how to
              complain to the Data Protection Board, and whom to contact. The same content is
              written in English and in Hindi.
              The notice gets a version name from its own content (N- and 12 characters of its
@@ -70,6 +70,10 @@ TEXT = {
         "not_consent": "What we use without asking for your consent",
         "s7(a)": ("Section 7(a) of the Digital Personal Data Protection Act, 2023: you gave us "
                   "this information yourself, for this purpose."),
+        "s17(1)(a)": ("Section 17(1)(a) of the Digital Personal Data Protection Act, 2023: we "
+                      "use this information to recover amounts that are overdue under your loan "
+                      "agreement. Calls and visits follow the Reserve Bank of India's rules on "
+                      "recovery."),
         "records": "Records of this notice and your choices",
         "records_text": ("When you agree, we keep a record of this notice and of your choice. It "
                          "lets us show you, or the Data Protection Board of India, what you agreed "
@@ -105,6 +109,9 @@ TEXT = {
         "not_consent": "जिनका उपयोग हम आपकी सहमति मांगे बिना करते हैं",
         "s7(a)": ("डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 की धारा 7(क): आपने यह जानकारी इसी "
                   "उद्देश्य के लिए स्वयं हमें दी है।"),
+        "s17(1)(a)": ("डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 की धारा 17(1)(क): आपके ऋण समझौते "
+                      "के तहत बकाया राशि की वसूली के लिए हम इस जानकारी का उपयोग करते हैं। कॉल और "
+                      "मुलाक़ातें भारतीय रिज़र्व बैंक के वसूली नियमों के अनुसार होती हैं।"),
         "records": "इस सूचना और आपके विकल्पों का रिकॉर्ड",
         "records_text": ("जब आप सहमति देते हैं, तो हम इस सूचना और आपके विकल्प का रिकॉर्ड रखते हैं। "
                          "इससे हम आपको, या भारतीय डेटा संरक्षण बोर्ड को, दिखा सकते हैं कि आपने किस "
@@ -145,7 +152,7 @@ def build(reg: dict) -> dict:
 
     Three groups of purposes:
       choices             legal basis consent, asked one by one (Section 6(1))
-      not_consent         a clause of Section 7: told, not asked
+      not_consent         a clause of Section 7, or Section 17(1)(a): told, not asked
       with_each_consent   recorded as part of each consent (separate_choice: false)
     Children's categories are left out: their notice and consent come in Release 6."""
     langs = reg["notice"]["languages"]
@@ -380,7 +387,7 @@ def main(argv=None) -> int:
     problems = check(reg, notice)
     if args.cmd == "check" or problems:
         print(f"Notice {ver}: {len(notice['choices'])} choices, "
-              f"{len(notice['not_consent'])} purpose under Section 7, "
+              f"{len(notice['not_consent'])} not on consent, "
               f"languages {', '.join(notice['languages'])}")
         for line in problems:
             print(f"  FAIL {line}")

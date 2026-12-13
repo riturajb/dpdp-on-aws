@@ -17,9 +17,11 @@ from pathlib import Path
 import yaml
 
 DEFAULT_REGISTER = Path(__file__).resolve().parent.parent / "register" / "personal-data-register.yaml"
-ALLOWED_BASES = {"consent"} | {f"s7({c})" for c in "abcdefghi"}
+ALLOWED_BASES = {"consent", "s17(1)(a)"} | {f"s7({c})" for c in "abcdefghi"}
 RETENTION_RULES = {"after_account_closure", "after_record", "until_withdrawn"}
-BASIS_LABEL = {"consent": "Consent (Section 6)"} | {f"s7({c})": f"Legitimate use, Section 7({c})" for c in "abcdefghi"}
+BASIS_LABEL = ({"consent": "Consent (Section 6)",
+                "s17(1)(a)": "Enforcing a legal claim, Section 17(1)(a)"}
+               | {f"s7({c})": f"Legitimate use, Section 7({c})" for c in "abcdefghi"})
 
 
 @dataclass
@@ -80,7 +82,8 @@ def check(reg: dict) -> list[Finding]:
             if not basis:
                 out.append(Finding("FAIL", "Section 4",
                                    f"Category '{cid}', purpose '{what}' has no legal basis. "
-                                   "Record consent or the clause of Section 7 before this data is used."))
+                                   "Record consent, the clause of Section 7, or Section 17(1)(a) before "
+                                   "this data is used."))
             elif basis not in ALLOWED_BASES:
                 out.append(Finding("FAIL", "Section 4",
                                    f"Category '{cid}', purpose '{what}' has an invalid legal basis '{basis}'."))

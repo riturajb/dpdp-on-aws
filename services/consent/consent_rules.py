@@ -13,12 +13,14 @@ Why:         DPDP Act, Section 6(1): consent must be free, specific, informed, u
              A rule that is written as code is applied the same way to every request.
 Who runs it: Nobody directly. It is part of the consent service (AWS Lambda) and is loaded by
              the tools and tests.
-When:        Release 4 onwards.
+When:        Release 4 onwards. Release 5 adds the checks and records of a withdrawal
+             (Section 6(4)) and of each step that stops the processing afterwards (Section
+             6(6)); the consent service and the stop worker both use them.
 Reads:       Nothing outside its arguments.   Writes: nothing.
 Changes AWS: No.
 
 Every refusal starts with the provision it serves, as the plan check does in Release 3, so a
-refused request explains itself:  [s.6(1)] ... , [s.5(1)] ... , [s.6(3)] ...
+refused request explains itself:  [s.6(1)] ... , [s.5(1)] ... , [s.6(3)] ... , [s.6(4)] ...
 """
 from __future__ import annotations
 
@@ -36,7 +38,13 @@ IST = timezone(timedelta(hours=5, minutes=30))
 AFFIRMATIVE_ACTION = "customer_ticked"
 
 # Where a consent may be given, and how an old notice may be delivered (Section 5(2)).
+# Release 5: a withdrawal is accepted on every one of the consent channels, so withdrawing is
+# never harder to reach than consenting was (Section 6(4)).
 CONSENT_CHANNELS = {"app", "web", "branch"}
+
+# The only action that records a withdrawal: the person asked to withdraw. At a branch, staff
+# send it for her, after she has asked; it is still her act. No reason is asked for or kept.
+WITHDRAWAL_ACTION = "customer_withdrew"
 DELIVERY_CHANNELS = {"sms", "email", "app"}
 
 # Customer numbers are the company's internal references (C-104882, C-TEST-0001). Checking
@@ -250,16 +258,31 @@ def delivery_record(body: dict, notice_sha256: str, request_ref: str, caller: st
     }
 
 
+FOLDERS = {"consent": "consents", "notice_delivered": "notice-deliveries",
+           "withdrawal": "withdrawals", "stop": "stops"}
+
+
 def receipt_key(record: dict) -> str:
     """Where the locked copy of a record is kept in the records bucket:
-    consents/<customer>/<date>/<request>-<purpose>.json, or notice-deliveries/... ."""
-    folder = "consents" if record["record_type"] == "consent" else "notice-deliveries"
+    consents/<customer>/<date>/<request>-<purpose>.json, and in the same way notice-deliveries/,
+    withdrawals/ and (one per place where processing was stopped) stops/ ... -<target>.json."""
+    folder = FOLDERS[record["record_type"]]
     day = record["recorded_at"][:10]
+    last = record["target"] if record["record_type"] == "stop" else record["purpose_id"]
     return (f"{folder}/{record['customer_id']}/{day}/"
-            f"{record['request_ref']}-{record['purpose_id']}.json")
+            f"{record['request_ref']}-{record['purpose_id']}"
+            + (f"-{last}" if record["record_type"] == "stop" else "") + ".json")
 
 
 def ledger_item(record: dict, key: str, version_id: str, sha256: str) -> dict:
+    """The ledger row for a record: the fields a search needs, and the location and fingerprint
+    of the locked copy (see _ledger_item). A stop record has its own fields."""
+    if record["record_type"] == "stop":
+        return stop_ledger_item(record, key, version_id, sha256)
+    return _ledger_item(record, key, version_id, sha256)
+
+
+def _ledger_item(record: dict, key: str, version_id: str, sha256: str) -> dict:
     """The ledger row for a record: the fields a search needs, and the location and fingerprint
     of the locked copy. The ledger is the index; the locked copy is the proof. If anyone later
     changes the row, the proof tool finds that it no longer matches the locked copy."""
@@ -284,3 +307,183 @@ def ledger_item(record: dict, key: str, version_id: str, sha256: str) -> dict:
 # The ledger fields that must equal the locked copy. tools/consent_proof.py compares them.
 MATCHED_FIELDS = ("customer_id", "record_type", "purpose_id", "action", "notice_version",
                   "language", "channel", "recorded_at", "request_ref")
+
+
+# ---------------------------------------------------------------- Release 5: withdrawal
+
+def state(rows: list[dict]) -> dict[str, dict]:
+    """For each purpose, the latest consent or withdrawal in a customer's ledger rows.
+
+    rows: the customer's ledger rows, in any order. Returns {purpose_id: row} for the newest
+    row of type consent or withdrawal. A purpose whose latest row is a withdrawal is withdrawn,
+    whatever came before; a later consent makes it active again. Stop rows and notice
+    deliveries do not change the state.
+
+    Times are kept to the second. If a consent and a withdrawal of the same purpose carry the
+    same second, the withdrawal counts as the later one: when the order cannot be shown, the
+    person is not processed on a consent she may have withdrawn. The service also records a
+    withdrawal in a later second than the choice before it, so its own records never tie."""
+    def order(r):
+        at = r.get("recorded_at") or r.get("record_key", "").split("#")[0]
+        return (at, 1 if r.get("record_type") == "withdrawal" else 0, r.get("record_key", ""))
+
+    latest: dict[str, dict] = {}
+    for r in sorted(rows, key=order):
+        if r.get("record_type") in ("consent", "withdrawal"):
+            latest[r["purpose_id"]] = r
+    return latest
+
+
+def is_withdrawn(rows: list[dict], purpose_id: str) -> bool:
+    """True when the customer's latest consent or withdrawal for the purpose is a withdrawal."""
+    last = state(rows).get(purpose_id)
+    return bool(last) and last.get("record_type") == "withdrawal"
+
+
+# What a refusal adds for a purpose that does not rest on consent, by its basis.
+BASIS_WHY = {"s17(1)(a)": " (recovering amounts overdue under the loan agreement)"}
+BASIS_ADVICE = {"s17(1)(a)": ("that she can ask to be contacted at another time or on another "
+                              "channel under the RBI rules on recovery, ")}
+
+
+def check_withdrawal(body: dict, plan: dict) -> tuple[list[str], list[dict]]:
+    """Check one withdrawal request.
+
+    body: {"customer_id": "C-TEST-0001", "purposes": ["marketing-offers"],
+           "channel": "app", "language": "en", "action": "customer_withdrew"}
+          "purposes" may name one purpose or several: unlike consent, a withdrawal may cover
+          everything at once. Any other field, such as a reason, is ignored and never kept.
+    plan: the withdrawal plan (services/consent/withdrawal_plan.json, built from the register
+          by tools/withdrawal_plan.py): the purposes a person can withdraw, and for each, what
+          happens and where processing must stop.
+
+    Returns (refusals, purposes). The checks are deliberately few. Section 6(4) lets the person
+    withdraw at any time, with the same ease as she consented: no reason, no notice version, no
+    second confirmation is required. What is refused is only what cannot be a withdrawal: a
+    purpose that does not rest on consent, or a request the service cannot attribute to a
+    customer and a channel.
+    """
+    refusals: list[str] = []
+    cid = body.get("customer_id")
+    if not isinstance(cid, str) or not CUSTOMER_ID.match(cid):
+        refusals.append("[input] customer_id must be an internal customer number such as "
+                        "C-104882.")
+    channel = body.get("channel")
+    if channel not in CONSENT_CHANNELS:
+        refusals.append(f"[s.6(4)] Withdrawal is taken on every channel where consent is "
+                        f"given: {', '.join(sorted(CONSENT_CHANNELS))}. '{channel}' is not one "
+                        "of them.")
+    if body.get("action") != WITHDRAWAL_ACTION:
+        refusals.append(f"[input] action must be '{WITHDRAWAL_ACTION}': the person asked to "
+                        "withdraw.")
+    purposes = body.get("purposes")
+    if isinstance(purposes, str):
+        purposes = [purposes]
+    accepted: list[dict] = []
+    if not isinstance(purposes, list) or not purposes:
+        refusals.append("[s.6(4)] No purpose named. Name the purposes to withdraw, or all of "
+                        "them.")
+        purposes = []
+    seen: set[str] = set()
+    for pid in purposes:
+        if not isinstance(pid, str) or pid in seen:
+            continue
+        seen.add(pid)
+        if pid in plan.get("not_on_consent", {}):
+            basis = plan["not_on_consent"][pid]["basis"]
+            refusals.append(f"[s.6(4)] Purpose '{pid}' is processed under Section "
+                            f"{basis[1:]}{BASIS_WHY.get(basis, '')}, not on consent, so there is "
+                            "no consent to withdraw. Tell the person the basis, "
+                            f"{BASIS_ADVICE.get(basis, '')}and that she can raise a grievance "
+                            "(Section 13).")
+            continue
+        if pid in plan.get("kept_as_proof", []):
+            refusals.append(f"[s.6(10)] '{pid}' is the record of the person's own notices and "
+                            "choices. It is kept as proof, including the proof of this "
+                            "withdrawal, and is not withdrawn on its own.")
+            continue
+        if pid not in plan.get("purposes", {}):
+            refusals.append(f"[s.6(4)] Purpose '{pid}' is not one Fernleaf asks consent for.")
+            continue
+        accepted.append(plan["purposes"][pid])
+    return refusals, ([] if refusals else accepted)
+
+
+def withdrawal_record(body: dict, purpose: dict, notice_version: str, notice_sha256: str,
+                      request_ref: str, caller: str, recorded_at: str, stop_by: dict) -> dict:
+    """The record of one withdrawal of one purpose (Section 6(4)), kept as proof like a consent
+    (Section 6(10)). stop_by gives the time by which each place that processes the data must
+    have stopped (Section 6(6)). The notice version is the one current when she withdrew."""
+    return {
+        "record_type": "withdrawal",
+        "customer_id": body["customer_id"],
+        "purpose_id": purpose["purpose_id"],
+        "category_id": purpose["category_id"],
+        "action": WITHDRAWAL_ACTION,
+        "notice_version": notice_version,
+        "notice_sha256": notice_sha256,
+        "language": body.get("language") if body.get("language") in ("en", "hi") else "en",
+        "channel": body["channel"],
+        "recorded_at": recorded_at,
+        "request_ref": request_ref,
+        "caller": caller,
+        "stop_by": stop_by,
+    }
+
+
+def stop_deadlines(recorded_at: str, purpose: dict, hours: dict) -> dict:
+    """For each place where the purpose's processing must stop, the time by which it must have
+    stopped: recorded_at plus the hours the Privacy Lead decided (register, withdrawal)."""
+    t0 = datetime.fromisoformat(recorded_at)
+    out = {}
+    for tgt in purpose["targets"]:
+        h = hours["processor" if tgt["kind"] == "processor" else "fernleaf"]
+        out[tgt["id"]] = (t0 + timedelta(hours=h)).isoformat(timespec="seconds")
+    return out
+
+
+def stop_record(withdrawal: dict, target: dict, outcome: str, reference: str,
+                recorded_at: str) -> dict:
+    """The record that processing for a withdrawn purpose stopped in one place: inside Fernleaf
+    (a flag in a store, so that its systems stop) or at a Data Processor (its acknowledgement
+    of the instruction to stop, Section 6(6)). It refers to the withdrawal by its request."""
+    return {
+        "record_type": "stop",
+        "customer_id": withdrawal["customer_id"],
+        "purpose_id": withdrawal["purpose_id"],
+        "target": target["id"],
+        "target_kind": target["kind"],
+        "outcome": outcome,
+        "reference": reference,
+        "withdrawn_at": withdrawal["withdrawn_at"],
+        "stop_by": withdrawal["stop_by"][target["id"]],
+        "recorded_at": recorded_at,
+        "request_ref": withdrawal["request_ref"],
+    }
+
+
+def stop_ledger_item(record: dict, key: str, version_id: str, sha256: str) -> dict:
+    """The ledger row of a stop record. Its sort key starts with the time, like every row, and
+    ends with the target, so one withdrawal has one row per place where processing stopped."""
+    return {
+        "customer_id": record["customer_id"],
+        "record_key": (f"{record['recorded_at']}#{record['request_ref']}#"
+                       f"{record['purpose_id']}#{record['target']}"),
+        "record_type": "stop",
+        "purpose_id": record["purpose_id"],
+        "target": record["target"],
+        "target_kind": record["target_kind"],
+        "outcome": record["outcome"],
+        "withdrawn_at": record["withdrawn_at"],
+        "stop_by": record["stop_by"],
+        "recorded_at": record["recorded_at"],
+        "request_ref": record["request_ref"],
+        "receipt_key": key,
+        "receipt_version_id": version_id,
+        "receipt_sha256": sha256,
+    }
+
+
+# The ledger fields of a stop row that must equal its locked copy (tools/consent_proof.py).
+STOP_MATCHED_FIELDS = ("customer_id", "record_type", "purpose_id", "target", "target_kind",
+                       "outcome", "withdrawn_at", "stop_by", "recorded_at", "request_ref")
