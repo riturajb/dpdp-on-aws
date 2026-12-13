@@ -85,7 +85,10 @@ def _serve() -> tuple[http.server.ThreadingHTTPServer, str]:
 def journeys(browser, url: str, hard: bool) -> dict:
     page = browser.new_page()
     page.goto(url + ("?variant=hard" if hard else ""))
-    page.wait_for_function("() => typeof window.sent !== 'undefined'")
+    # Wait until the app has its withdrawal plan, which it loads in the background. Without
+    # this, a slow first start of the browser lets the taps run before the app can show what
+    # withdrawing changes, and the test fails for a reason that is not the app's design.
+    page.wait_for_function("() => window.planReady === true", timeout=60000)
 
     c = Counter(page)
     c.tap("#offers-card")

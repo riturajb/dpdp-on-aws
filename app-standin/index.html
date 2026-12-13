@@ -87,8 +87,12 @@
   const hard = new URLSearchParams(location.search).get("variant") === "hard";
   const $ = (id) => document.getElementById(id);
   window.sent = [];
+  // The plan says what she is told. window.planReady tells the test it has arrived, so the
+  // journey is never walked before the app can show the consequence.
   let plan = null;
-  fetch("withdrawal_plan.json").then((r) => r.json()).then((p) => { plan = p; });
+  window.planReady = false;
+  fetch("withdrawal_plan.json").then((r) => r.json())
+    .then((p) => { plan = p; window.planReady = true; });
 
   function show(id) {
     document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === id));
