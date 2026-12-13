@@ -14,7 +14,7 @@ Fernleaf Finance is not a Significant Data Fiduciary, so the Act does not requir
 - Passing a request to change her repayment date to a person who decides.
 
 **3. Legal basis.** Open: **decision D-3** (General Counsel decides, the Privacy Lead must agree). Two readings are possible, and the choice changes the notice:
-- the assistant is another way of serving the loan she already has, under the existing purposes `loan-collections` (consent) and `complaint-handling` (Section 7(a)); or
+- the assistant is another way of serving the loan she already has, under the existing purposes `loan-collections` and `complaint-handling` (Section 7(a)). Since Release 5, `loan-collections` rests on Section 17(1)(a), enforcing Fernleaf's claim for instalments that are overdue. That basis covers recovery, not answering a borrower's questions about a loan that is not overdue, so this reading now fits only part of what the assistant does; or
 - it is a new purpose, which needs its own entry in the personal data register, a new version of the notice (Release 4) and, if it rests on consent, her consent before first use.
 Until D-3 is decided, the AI register carries the purpose `borrower-assistance` as an open item, and the build cannot start.
 

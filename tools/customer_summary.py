@@ -164,7 +164,9 @@ def _basis_short(b: str) -> str:
     if b.startswith("Consent"):
         return "Consent"
     m = re.search(r"Section 7\((\w+)\)", b)
-    return f"Sec 7({m.group(1)})" if m else b[:9]
+    if m:
+        return f"Sec 7({m.group(1)})"
+    return "S17(1)(a)" if "17(1)(a)" in b else b[:9]
 
 
 def _kept_short(k: str) -> str:
