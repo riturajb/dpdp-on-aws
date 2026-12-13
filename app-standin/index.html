@@ -1,0 +1,142 @@
+<!doctype html>
+<!--
+  A stand-in for Fernleaf's app (fictional), with only the screens that give and withdraw
+  consent. Release 5, test T24 opens it in a real browser (Playwright) and counts the steps a
+  person needs to consent to offers, and to withdraw that consent again (Section 6(4): with
+  ease comparable to giving it). Nothing is sent anywhere: the request the app would send to
+  the consent service is kept in window.sent, so the test can check it.
+
+  Two versions of the withdrawal screens:
+    index.html                 the design Fernleaf ships: Profile > Privacy, one tap per purpose
+    index.html?variant=hard    a design the test must catch: a form, a reason, a confirmation
+-->
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fernleaf (fictional) app stand-in</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1b2733; }
+  header { background: #0f4c5c; color: #fff; padding: 12px 16px; display: flex; gap: 12px; }
+  header button { background: none; border: 0; color: #fff; font: inherit; cursor: pointer; }
+  main { padding: 16px; max-width: 520px; }
+  section { display: none; } section.on { display: block; }
+  .card { background: #fff; border-radius: 10px; padding: 14px; margin: 10px 0; }
+  button.main { background: #0f4c5c; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font: inherit; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .note { color: #4d5d6b; font-size: 14px; }
+</style>
+</head>
+<body>
+<header><button id="nav-home">Home</button><button id="nav-profile">Profile</button></header>
+<main>
+  <section id="home" class="on">
+    <h1>Fernleaf</h1>
+    <div class="card"><button id="offers-card">Offers</button>
+      <p class="note">Get offers for loans and wallet services.</p></div>
+  </section>
+
+  <section id="offers">
+    <h2>Offers</h2>
+    <div class="card">
+      <p>We will send you offers for loans and wallet services by SMS or WhatsApp. You can
+        withdraw this consent at any time in the app under Profile &gt; Privacy.</p>
+      <label><input type="checkbox" id="offers-tick"> Send me offers</label>
+    </div>
+    <button class="main" id="offers-agree">Agree</button>
+  </section>
+
+  <section id="profile">
+    <h2>Profile</h2>
+    <div class="card"><button id="privacy-link">Privacy</button></div>
+    <div class="card"><button id="settings-link">Settings</button></div>
+  </section>
+
+  <section id="settings">
+    <h2>Settings</h2>
+    <div class="card"><button id="settings-privacy">Privacy</button></div>
+  </section>
+
+  <section id="privacy">
+    <h2>Privacy: your consents</h2>
+    <div id="consents"></div>
+    <p id="told" class="note" role="status"></p>
+  </section>
+
+  <section id="privacy-hard">
+    <h2>Privacy</h2>
+    <div class="card"><button id="hard-request">Request a withdrawal</button></div>
+  </section>
+
+  <section id="hard-form">
+    <h2>Withdrawal request</h2>
+    <div class="card">
+      <label>Which consent <select id="hard-purpose"><option value="">Choose</option>
+        <option value="marketing-offers">Offers</option></select></label>
+      <p><label>Why are you withdrawing? <textarea id="hard-reason"></textarea></label></p>
+      <button class="main" id="hard-submit">Submit</button>
+    </div>
+  </section>
+
+  <section id="hard-confirm">
+    <p>Are you sure? You will miss exclusive offers.</p>
+    <button class="main" id="hard-yes">Yes, withdraw</button>
+  </section>
+</main>
+<script>
+  const hard = new URLSearchParams(location.search).get("variant") === "hard";
+  const $ = (id) => document.getElementById(id);
+  window.sent = [];
+  let plan = null;
+  fetch("withdrawal_plan.json").then((r) => r.json()).then((p) => { plan = p; });
+
+  function show(id) {
+    document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === id));
+  }
+  function send(path, body) { window.sent.push({ path, body }); }
+
+  $("nav-home").onclick = () => show("home");
+  $("nav-profile").onclick = () => show("profile");
+  $("offers-card").onclick = () => show("offers");
+  $("offers-agree").onclick = () => {
+    if (!$("offers-tick").checked) return;
+    send("/consents", { customer_id: "C-TEST-0001", notice_version: "current", language: "en",
+      channel: "app", choices: [{ purpose_id: "marketing-offers", action: "customer_ticked" }] });
+    show("home");
+  };
+
+  function withdraw(purpose) {
+    send("/withdrawals", { customer_id: "C-TEST-0001", purposes: [purpose], channel: "app",
+      language: "en", action: "customer_withdrew" });
+    const p = plan && plan.purposes[purpose];
+    $("told").textContent = p ? "Withdrawn. " + p.consequence.en : "Withdrawn.";
+  }
+
+  function privacy() {
+    if (hard) { show("privacy-hard"); return; }
+    const box = $("consents");
+    box.innerHTML = "";
+    const card = document.createElement("div");
+    card.className = "card row";
+    const name = document.createElement("span");
+    name.textContent = "Offers by SMS or WhatsApp";
+    const b = document.createElement("button");
+    b.id = "withdraw-marketing-offers";
+    b.textContent = "Withdraw";
+    b.onclick = () => withdraw("marketing-offers");
+    card.append(name, b);
+    box.append(card);
+    show("privacy");
+  }
+  $("privacy-link").onclick = hard ? () => {} : privacy;
+  $("settings-link").onclick = () => show("settings");
+  $("settings-privacy").onclick = privacy;
+  $("hard-request").onclick = () => show("hard-form");
+  $("hard-submit").onclick = () => {
+    if (!$("hard-purpose").value || !$("hard-reason").value.trim()) return;
+    show("hard-confirm");
+  };
+  $("hard-yes").onclick = () => { withdraw($("hard-purpose").value); show("home"); };
+</script>
+</body>
+</html>
