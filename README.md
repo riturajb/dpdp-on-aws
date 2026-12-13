@@ -6,7 +6,7 @@ Most organisations still meet their DPDP obligations through policies, spreadshe
 
 This project turns the obligations of the Act and the Rules into controls that run in an AWS account, act automatically, and retain evidence of what they did. Every part is published here with the legal provision it addresses and the steps to run it.
 
-> **Status:** Release 1 (Foundations, and know what you hold), Release 2 (Find), Release 3 (Prevent), the operating model, Release 4 (Notice and consent) and AI governance are available. Next: Release 5 (Withdrawal), expected in December 2026. The main DPDP obligations apply from **13 May 2027**.
+> **Status:** Release 1 (Foundations, and know what you hold), Release 2 (Find), Release 3 (Prevent), the operating model, Release 4 (Notice and consent), AI governance and Release 5 (Withdrawal) are available. Next: Release 6 (Who gives consent), expected in January 2027. The main DPDP obligations apply from **13 May 2027**.
 
 ---
 
@@ -63,6 +63,50 @@ No Indian law is specific to AI; the DPDP Act applies to it as to any processing
 
 ---
 
+## Release 5, Withdrawal
+
+Release 4 recorded each consent and proved it. Release 5 deals with the moment a person changes her mind: how easily she can withdraw, what she is told, and whether the processing really stops, everywhere it happens, including at the company's processors.
+
+### What it proves
+
+| DPDP provision | What the system does | Test |
+|---|---|---|
+| Section 6(4), with Rule 3(c)(i) | A person can withdraw any consent at any time, on every channel where consent is taken, with no reason and no notice version asked for; in the app, withdrawing takes no more steps than consenting did | T23, T24 |
+| Section 6(5) | She is told what changes for her, and what continues because a law requires it | T23 |
+| Section 6(6) | Processing stops within the time decided: 1 hour inside Fernleaf, 24 hours at a processor. Each processor is told and acknowledges; a stop that fails is retried, held where it can be seen, and completed | T25, T26, T27 |
+| Section 8(1) | Every Data Processor of a purpose is told to stop, taken from the register, so a new processor cannot be left out | T23, T25 |
+| Section 6(10) | Each withdrawal and each stop is kept as a locked copy and a ledger row, and proved with read-only access | T26, T27 |
+| Section 17(1)(a), with Section 5(1) | Recovering overdue instalments rests on enforcing the claim under the loan agreement, not on consent: the notice says so instead of asking, and a withdrawal of it is refused with the reason | T16, T23 |
+
+### How it works
+
+- **Withdrawal through the consent service** ([`services/consent/`](services/consent/)): a fourth route, `POST /withdrawals`, signed requests only. It accepts a withdrawal on every channel where consent is taken, for one purpose or all of them, and asks for no reason. It refuses only what cannot be a withdrawal, such as a purpose processed under Section 7, and says why. Each withdrawal is kept as a locked copy and a ledger row, like a consent, and the answer tells her what changes, in English or Hindi.
+- **The withdrawal plan** ([`tools/withdrawal_plan.py`](tools/withdrawal_plan.py)) is built from the register: for each purpose on consent, what she is told, what continues by law, and every place its processing must stop. The check fails when the plan in the code differs from the register, so a new processor cannot be left out.
+- **A stop worker** ([`services/withdrawal/`](services/withdrawal/)): each withdrawal is announced on an EventBridge bus and queued in SQS. An AWS Lambda function sets the field Fernleaf's own systems read and tells each Data Processor to stop, keeping its acknowledgement; each stop is recorded with the time it happened and the time it was due. A stop that fails is tried three times, then held in a failed queue until it is sent again. One stand-in function answers for the processors in this build.
+- **Systems read the ledger** ([`tools/marketing_campaign.py`](tools/marketing_campaign.py)): the campaign decides from the ledger, so a withdrawal takes effect at the moment she makes it, whatever a stored preference says.
+- **Proof** ([`tools/withdrawal_proof.py`](tools/withdrawal_proof.py)): for any customer, each withdrawal and each place, STOPPED, LATE, PENDING or OVERDUE, with read-only access.
+- **As easy as consenting**: a browser test (Playwright) walks the consent and the withdrawal in an [app stand-in](app-standin/index.html), counts every tap and every character typed, and judges a harder design not easy.
+
+A fire drill makes a processor stop answering: the stop is held, visible, then completed when the processor returns, and the withdrawal's locked copy cannot be deleted.
+
+### Collections and the loan agreement
+
+Recovering an overdue instalment enforces the lender's claim under the loan agreement. Section 17(1)(a) takes such processing outside the consent rules, while Fernleaf still answers for its collections call centre and keeps the data secure (Sections 8(1) and 8(5)). From Release 5, `loan-collections` rests on Section 17(1)(a), marked for General Counsel to confirm, and the notice describes it instead of asking for it. A withdrawal of it is refused with the reason. How recovery is done follows the RBI directions on recovery of loans and recovery agents.
+
+### Beyond the code
+
+The [Release 5 Guide](docs/RELEASE_5_GUIDE.md) also covers what the code cannot show: who decides the reasonable time and what the person is told, what continues by law and who confirms it, processor contracts and acknowledgements, watching failed stops, withdrawals by phone, at branches and on paper, copies of data that a withdrawal must reach, and what withdrawal means for the AI assistant Fernleaf plans for borrowers.
+
+### Limitations
+
+- Processing stops; the data is erased or sealed in Release 8.
+- One stand-in function answers for all processors. Its acknowledgement shows the instruction was received, not that a processor's own systems stopped; contracts and audits show that (Release 11).
+- Only the campaign reads the ledger in this build; a company makes every system that processes for a purpose on consent do the same.
+- What continues by law is marked for General Counsel to confirm.
+- Withdrawal through a Consent Manager, and by a parent for a child, are Release 6.
+
+---
+
 ## Release 4, Notice and consent
 
 Releases 1 to 3 recorded what Fernleaf Finance (fictional) holds and kept it safe. Release 4 deals with the moment a person is asked for her consent: what she is told, what she agrees to, and how the company proves it later.
@@ -93,7 +137,7 @@ The [Release 4 Guide](docs/RELEASE_4_GUIDE.md) also covers what the code cannot 
 ### Limitations
 
 - There is no app or consent screen, and the service cannot see one. It records how consent was given as the app reports it: a consent reported as ticked in advance is refused, but an app that misreports a tick would not be caught by the service. Whether a box was empty when the screen opened, and whether the app reports it truthfully, is shown by reviewing every consent screen and testing the app.
-- Withdrawal comes in Release 5, and children's accounts, with verifiable parental consent, in Release 6.
+- Withdrawal came in Release 5; children's accounts, with verifiable parental consent, come in Release 6.
 - English and Hindi only; another language of the Eighth Schedule needs its text in the register and its wording in `tools/notice.py`.
 - Anyone in the account who may call the API can record a consent for any customer number; in this build the engineer profile plays the app. A company lets only the app's back end call it.
 - The ledger can be changed by engineers: such a change is found by the proof, not prevented. The locked copies cannot be changed by anyone.
@@ -280,7 +324,7 @@ Each release is published here with release notes and announced on LinkedIn. Tim
 | Operating model | Late November 2026 | Who runs it: the governance charter, the privacy office and the DPO's mandate, a RACI for every obligation, and board reporting | **Available** |
 | 4 | Late November 2026 | Notice and consent: an itemised notice, specific consent, and proof of what each person agreed to | **Available** |
 | AI governance | Late November 2026 | Governing an AI assistant before it is built: an AI register of the assistant, its tools and controls, checked like the personal data register; owners; an impact assessment; the model inventory entry; and the decisions to take first. No AWS resources | **Available** |
-| 5 | December 2026 | Withdrawal: as easy as consenting, and processing stops, including at vendors | Planned |
+| 5 | December 2026 | Withdrawal: as easy as consenting, and processing stops, including at processors | **Available** |
 | 6 | January 2027 | Who gives consent: verifiable parental consent, no tracking of children, and consent through a Consent Manager | Planned |
 | 7 | January 2027 | Retention and conflicts with other laws: the legal reason and expiry date for every record | Planned |
 | 8 | January 2027 | Erasure: delete, seal what must be kept, keep backups short, and verify | Planned |

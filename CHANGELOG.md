@@ -4,6 +4,33 @@ Every release of DPDP on AWS is listed here, newest first. Each entry states wha
 
 ---
 
+## v0.6.0 · Release 5: Withdrawal · 13 December 2026
+
+### Added
+
+- **Withdrawal through the consent service** (`POST /withdrawals`): accepted on every channel where consent is taken (app, website, branch), for one purpose or several at once, with no reason and no notice version asked for; a reason sent by the app is never kept. Refused only for a purpose that does not rest on consent (Section 7: the answer says so and names Section 13), for the record of consent itself, or for a channel where consent is not taken, each naming its provision. A second withdrawal of the same purpose makes no new record. A withdrawal made within the same second as the consent before it is recorded in the next second, and if two choices ever share a second the withdrawal counts as the later one. Each withdrawal is kept as a locked copy and a ledger row, like a consent (Section 6(4), Section 6(10)).
+- **What she is told** (Section 6(5)): each withdrawal answers with what changes for her and, where a law requires processing to continue, what continues, in English or Hindi.
+- **The withdrawal plan** (`tools/withdrawal_plan.py`, `services/consent/withdrawal_plan.json`): built from the register; for each purpose on consent, what she is told, what continues by law, and every place its processing must stop. A check fails when the plan differs from the register; it runs in GitHub Actions and before every commit that changes the register.
+- **The stop worker** (`services/withdrawal/stop.py`): each withdrawal is announced on an EventBridge bus and queued in SQS; the worker sets the field Fernleaf's systems read (`marketing_opt_in`) and tells each Data Processor of the purpose to stop, keeping its acknowledgement; each stop is kept as a locked copy and a ledger row, with the time it happened and the time it was due. A place already stopped is skipped; a customer with no row in the customers table is recorded as having nothing to set. A failed stop is tried three times, then held in a failed queue until sent again (Section 6(6), Section 8(1)).
+- **A processor stand-in** (`services/processor_standin/standin.py`) that answers for the processors, and can be told not to answer for the drill.
+- **The time to stop**: 1 hour inside Fernleaf, 24 hours at a processor, recorded in the register as the Privacy Lead's decision with the CISO's agreement.
+- **Tools**: `tools/withdrawal_proof.py` (each place STOPPED, LATE, PENDING or OVERDUE, with read-only access); `tools/withdrawal_drill.py` (a processor that does not answer, the stop held and completed, the withdrawal's locked copy not deletable); `tools/marketing_campaign.py` (the campaign reads the ledger; a withdrawal always wins); `tools/consent_client.py withdraw`.
+- **App stand-in** (`app-standin/index.html`) and a browser test with Playwright: withdrawal takes no more taps than consent and nothing typed, and a harder design is judged not easy.
+- **Five tests** (T23 to T25 offline; T26 and T27 live), with evidence records. Thirty-four tests in total.
+- **Release 5 Guide** (`docs/RELEASE_5_GUIDE.md`), including "Beyond the code", what withdrawal means for the planned AI assistant, and how a company would run it.
+
+### Changed
+
+- **Collections rest on Section 17(1)(a)**, instead of on consent: `loan-collections` rests on Section 17(1)(a), enforcing the claim for overdue instalments, with `basis_confirmed: false` until General Counsel confirms. The register accepts the basis `s17(1)(a)`. The notice describes collections under "What we use without asking for your consent" and has a new version, `N-2cdc700f55dc`, with seven choices. A withdrawal of collections is refused with the reason, the RBI rules on recovery and Section 13. The AI impact assessment and decision D-3 note what this means for the borrower assistant.
+- **Register**: the `withdrawal` decision (time to stop); `on_withdrawal` for each purpose on consent; two new stores, the stop queue and the failed queue.
+- **Consent service**: a fourth route; its role may read the ledger and announce withdrawals on the consent events bus. Its existing routes are unchanged, and the notice is unchanged (same version).
+- **Consent proof** (`tools/consent_proof.py`) also proves withdrawals and stop records. The withdrawal proof takes each deadline from the withdrawal's own locked copy, so a later change to the plan does not change what was due.
+- **GitHub Actions**: the register job checks the withdrawal plan and installs the browser for T24. Job names are unchanged.
+- `requirements.txt`: `playwright`.
+- README: Release 5 section and the release plan status.
+
+---
+
 ## v0.5.1 · AI governance · 27 November 2026
 
 A companion release to Release 4, with no AWS resources.
