@@ -7,6 +7,8 @@
   python tools/consent_client.py give ... --unsigned          # no AWS signature
   python tools/consent_client.py deliver --customer C-TEST-0001 --channel sms \
       --profile dpdp-workload-eng
+  python tools/consent_client.py withdraw --customer C-TEST-0001 --purpose marketing-offers \
+      --profile dpdp-workload-eng                             # Release 5
 
 What:        Sends one request to the consent API (terraform/modules/consent-service) and prints
              the answer. Every request is signed with the credentials of the profile given
@@ -19,10 +21,11 @@ Why:         DPDP Act, Section 5(1): the notice is shown with or before the requ
              request refused, with the provision named, is how the control is trusted.
 Who runs it: An engineer (PlatformEngineer), standing in for the app. The tests (T18 to T20),
              tools/old_consents.py and the demonstration use its functions.
-When:        Release 4, Step 5.
+When:        Release 4, Step 5; withdraw from Release 5, Step 5.
 Reads:       The API's address, found by its name in the account.   Writes: nothing locally.
-Changes AWS: give and deliver: each accepted request adds one locked record and one ledger row
-             per purpose. They cannot be removed for 365 days in the workload account, by design.
+Changes AWS: give, deliver and withdraw: each accepted request adds one locked record and one
+             ledger row per purpose; a withdrawal also starts the stop worker, which records where
+             processing stopped and sets the field the register names (Release 5). They cannot be removed for 365 days in the workload account, by design.
              Refused requests change nothing.
 
 The app, not this service, signs the customer in. In a real deployment the app's back end calls
@@ -137,6 +140,16 @@ def deliver(session, customer: str, channel: str = "sms", language: str = "en",
     return call(session, "POST", "/notice-deliveries", body=body)
 
 
+def withdraw(session, customer: str, purposes: list[str], channel: str = "app",
+             language: str = "en", sign: bool = True) -> tuple[int, dict]:
+    """Send a withdrawal, as the app does when the person turns a consent off (Release 5).
+    No notice version, reason or second confirmation is sent: none is required (Section
+    6(4))."""
+    body = {"customer_id": customer, "purposes": purposes, "channel": channel,
+            "language": language, "action": "customer_withdrew"}
+    return call(session, "POST", "/withdrawals", body=body, sign=sign)
+
+
 def show(status: int, answer: dict) -> None:
     """Print the answer: each refusal on its own line, or what was recorded."""
     print(f"HTTP {status}")
@@ -144,6 +157,17 @@ def show(status: int, answer: dict) -> None:
         for line in answer["refused"]:
             print(f"  REFUSED {line}")
         print("  Nothing was recorded.")
+    elif "withdrawn" in answer:
+        for r in answer["withdrawn"]:
+            print(f"  WITHDRAWN {r['purpose_id']}  sha256 {r['sha256'][:16]}...")
+            print(f"            {r['receipt_key']}")
+            print(f"            told: {r['consequence']}")
+            if r.get("continues"):
+                print(f"            still done by law: {r['continues']}")
+            for t, by in r["stop_by"].items():
+                print(f"            stop at {t} by {by}")
+        for r in answer.get("already_withdrawn", []):
+            print(f"  ALREADY   {r['purpose_id']} withdrawn at {r['withdrawn_at']}")
     elif "recorded" in answer:
         for r in answer["recorded"]:
             print(f"  RECORDED {r['purpose_id']}  sha256 {r['sha256'][:16]}...")
@@ -174,7 +198,14 @@ def main(argv=None) -> int:
     d = sub.add_parser("deliver", help="record that the notice reached an earlier customer")
     d.add_argument("--customer", required=True)
     d.add_argument("--channel", default="sms")
-    for p in (n, g, d):
+    w = sub.add_parser("withdraw", help="withdraw one or more consents (Release 5)")
+    w.add_argument("--customer", required=True)
+    w.add_argument("--purpose", action="append", required=True,
+                   help="a purpose id; repeat for several")
+    w.add_argument("--channel", default="app")
+    w.add_argument("--language", default="en")
+    w.add_argument("--unsigned", action="store_true", help="send without an AWS signature")
+    for p in (n, g, d, w):
         p.add_argument("--profile", required=True)
     args = ap.parse_args(argv)
 
@@ -187,6 +218,11 @@ def main(argv=None) -> int:
         print(f"Choices: {', '.join(answer['choices'])}\n")
         print(answer["text"])
         return 0
+    if args.cmd == "withdraw":
+        status, answer = withdraw(session, args.customer, args.purpose, args.channel,
+                                  args.language, sign=not args.unsigned)
+        show(status, answer)
+        return 0 if status in (200, 201) else 1
     if args.cmd == "deliver":
         status, answer = deliver(session, args.customer, args.channel)
         show(status, answer)

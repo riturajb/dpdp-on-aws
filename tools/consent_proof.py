@@ -15,6 +15,9 @@ What:        Reads the customer's rows in the consent ledger and, for each row, 
              and reports how long the locked copy is protected, and in which lock mode. It also
              lists any locked copy for the customer that the ledger does not mention.
              Each record ends VERIFIED, ALTERED or MISSING.
+             From Release 5 the same checks cover withdrawals, and the records of each place
+             where processing stopped afterwards (which cite no notice, so check 4 does not
+             apply to them).
 Why:         DPDP Act, Section 6(10): where consent is the basis of processing and a question
              arises in a proceeding, the company must prove that a notice was given and consent
              obtained in line with the Act and the Rules. The locked copy cannot be changed or
@@ -68,7 +71,7 @@ def ledger_rows(session, customer: str) -> list[dict]:
 def locked_copies(s3, bucket: str, customer: str) -> set[tuple[str, str]]:
     """(key, version id) of every locked copy for the customer, in both folders."""
     found = set()
-    for folder in ("consents", "notice-deliveries"):
+    for folder in ("consents", "notice-deliveries", "withdrawals", "stops"):
         pages = s3.get_paginator("list_object_versions").paginate(
             Bucket=bucket, Prefix=f"{folder}/{customer}/")
         for page in pages:
@@ -87,8 +90,10 @@ def verify(session, customer: str) -> dict:
     for row in ledger_rows(session, customer):
         key, ver = row.get("receipt_key", ""), row.get("receipt_version_id", "")
         used.add((key, ver))
+        is_stop = row.get("record_type") == "stop"
         res = {"recorded_at": row.get("recorded_at"), "record_type": row.get("record_type"),
                "purpose_id": row.get("purpose_id"), "action": row.get("action"),
+               "target": row.get("target"),
                "channel": row.get("channel"), "language": row.get("language"),
                "notice_version": row.get("notice_version"), "receipt_key": key,
                "problems": [], "diffs": []}
@@ -105,21 +110,23 @@ def verify(session, customer: str) -> dict:
         if rules.fingerprint(copy) != row.get("receipt_sha256"):
             res["problems"].append("fingerprint differs from the one the ledger recorded")
         # 3. Each field of the row against the locked copy.
-        for f in rules.MATCHED_FIELDS:
+        for f in (rules.STOP_MATCHED_FIELDS if is_stop else rules.MATCHED_FIELDS):
             if str(row.get(f)) != str(copy.get(f)):
                 res["diffs"].append((f, str(row.get(f)), str(copy.get(f))))
                 res["problems"].append(f"{f}: ledger says '{row.get(f)}', "
                                        f"locked copy says '{copy.get(f)}'")
-        # 4. The notice the person was shown, unchanged.
+        # 4. The notice the person was shown, unchanged (not for a stop record: it cites none).
         nv = copy.get("notice_version", "")
-        if nv not in notice_ok:
+        if is_stop:
+            pass
+        elif nv not in notice_ok:
             try:
                 notice = json.loads(s3.get_object(
                     Bucket=notices_bucket, Key=f"notices/{nv}/notice.json")["Body"].read())
                 notice_ok[nv] = rules.fingerprint(notice) == copy.get("notice_sha256")
             except Exception:  # noqa: BLE001
                 notice_ok[nv] = False
-        if not notice_ok[nv]:
+        if not is_stop and not notice_ok[nv]:
             res["problems"].append(f"notice {nv} is missing or does not match its fingerprint")
         # How long the copy is protected, and how.
         try:
@@ -132,7 +139,8 @@ def verify(session, customer: str) -> dict:
             res["problems"].append("the locked copy has no retention lock")
         # The values proved come from the locked copy, never from the ledger row.
         res.update({k: copy.get(k) for k in ("recorded_at", "purpose_id", "action", "channel",
-                                             "language", "notice_version", "request_ref")})
+                                             "language", "notice_version", "request_ref",
+                                             "target", "outcome", "stop_by")})
         res["status"] = "ALTERED" if res["problems"] else "VERIFIED"
         results.append(res)
 
@@ -147,11 +155,16 @@ def verify(session, customer: str) -> dict:
 def print_full(proof: dict) -> None:
     print(f"Notice and consent records of {proof['customer_id']} (synthetic data)\n")
     for r in proof["records"]:
-        what = "notice delivered" if r["record_type"] == "notice_delivered" else \
-            f"consent to {r['purpose_id']}"
+        what = {"notice_delivered": "notice delivered",
+                "withdrawal": f"withdrawal of {r['purpose_id']}",
+                "stop": f"stopped: {r['purpose_id']} at {r.get('target')}"}.get(
+                    r["record_type"], f"consent to {r['purpose_id']}")
         print(f"{r['status']:<9} {r['recorded_at']}  {what}")
-        print(f"          notice {r['notice_version']} in '{r['language']}', "
-              f"by {r['action']} through {r['channel']}")
+        if r["record_type"] == "stop":
+            print(f"          {r.get('outcome')}, due by {r.get('stop_by')}")
+        else:
+            print(f"          notice {r['notice_version']} in '{r['language']}', "
+                  f"by {r['action']} through {r['channel']}")
         if r.get("lock"):
             print(f"          locked ({r['lock']['mode']}) until {r['lock']['until']}")
         for p in r["problems"]:
@@ -167,7 +180,8 @@ def print_compact(proof: dict) -> None:
     """At most 46 characters a line, for the demonstration video."""
     print(f"Records of {proof['customer_id']}")
     for r in proof["records"][-6:]:
-        what = "notice" if r["record_type"] == "notice_delivered" else r["purpose_id"]
+        what = {"notice_delivered": "notice", "withdrawal": "withdrawn " + r["purpose_id"],
+                "stop": "stopped " + str(r.get("target"))}.get(r["record_type"], r["purpose_id"])
         at = r["recorded_at"] or ""
         print(f"{r['status']:<9}{what[:20]:<21}{at[5:10]} {at[11:16]}")
         for field, ledger, locked in r["diffs"][:1]:
